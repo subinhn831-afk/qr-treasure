@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>QR 보물찾기 장소 찾기</title>
+  <style>
+    :root { --bg:#f4f7fb; --card:#fff; --line:#e2e8f0; --text:#0f172a; --muted:#64748b; --pri:#2563eb; --ok:#16a34a; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+    .wrap { max-width:480px; margin:0 auto; padding:20px 16px 64px; }
+    h1 { margin:0 0 6px; font-size:22px; }
+    .sub { margin:0 0 16px; color:var(--muted); font-size:14px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:14px; }
+    .row { display:flex; gap:8px; flex-wrap:wrap; }
+    input { flex:1; min-width:140px; padding:12px 14px; font-size:18px; border:1px solid #cbd5e1; border-radius:10px; }
+    button { padding:12px 16px; font-size:15px; font-weight:600; border:0; border-radius:10px; background:var(--pri); color:#fff; cursor:pointer; }
+    button.sec { background:#e2e8f0; color:var(--text); }
+    button.ok { background:var(--ok); }
+    .scanner-box { display:none; margin-top:12px; border-radius:12px; overflow:hidden; border:1px solid var(--line); background:#000; position:relative; }
+    .scanner-box.show { display:block; }
+    video { width:100%; max-height:300px; object-fit:cover; display:block; }
+    .scan-tip { padding:8px 12px; background:#0f172a; color:#f8fafc; font-size:12px; display:flex; justify-content:space-between; align-items:center; }
+    .result { display:none; border-radius:14px; padding:16px; background:linear-gradient(135deg,#e0f2fe,#fef9c3); border:1px solid #bae6fd; margin-bottom:14px; }
+    .result.show { display:block; }
+    .badge { display:inline-block; font-size:12px; font-weight:700; padding:4px 10px; border-radius:999px; background:#fff; margin-bottom:8px; }
+    .place { font-size:22px; font-weight:800; margin:4px 0; }
+    .prog-bar { height:10px; background:#e2e8f0; border-radius:999px; overflow:hidden; margin-top:8px; }
+    .prog-fill { height:100%; width:0%; background:var(--pri); transition:width .25s ease; }
+    .hist-item { display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--line); font-size:14px; }
+    .hist-item:last-child { border-bottom:0; }
+    .qr-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-top:10px; }
+    .qr-box { border:1px solid var(--line); border-radius:10px; padding:10px; text-align:center; font-size:12px; }
+    .qr-box img { width:128px; height:128px; display:block; margin:6px auto; }
+    .muted { color:var(--muted); font-size:12px; }
+    .modal-backdrop { display:none; position:fixed; inset:0; background:rgba(15,23,42,.65); align-items:center; justify-content:center; padding:16px; z-index:50; }
+    .modal-backdrop.show { display:flex; }
+    .modal { background:#fff; border-radius:20px; padding:24px 20px; max-width:380px; width:100%; text-align:center; box-shadow:0 20px 50px rgba(0,0,0,.25); }
+    .confetti { position:fixed; inset:0; pointer-events:none; z-index:60; overflow:hidden; }
+    .piece { position:absolute; top:-12px; width:10px; height:16px; border-radius:2px; animation:fall linear forwards; }
+    @keyframes fall { to { transform:translateY(105vh) rotate(720deg); opacity:0.9; } }
+  </style>
+</head>
+<body>
+  <div id="confetti" class="confetti"></div>
+
+  <div class="wrap">
+    <h1>🔍 QR 보물찾기 장소 찾기</h1>
+    <p class="sub">카메라로 연속 스캔하거나 번호(11~91)를 입력하세요.</p>
+
+    <div class="card">
+      <div class="row">
+        <input id="codeInput" type="number" inputmode="numeric" placeholder="예: 32" />
+        <button id="checkBtn" type="button">확인</button>
+      </div>
+      <div class="row" style="margin-top:10px;">
+        <button id="startScanBtn" class="ok" type="button" style="flex:1;">📷 연속 QR 스캔 시작</button>
+        <button id="stopScanBtn" class="sec" type="button" disabled>중지</button>
+      </div>
+      <div id="scannerBox" class="scanner-box">
+        <video id="video" playsinline muted></video>
+        <div class="scan-tip">
+          <span id="scanStatus">카메라 준비 중...</span>
+          <span id="scanCooldown">대기</span>
+        </div>
+      </div>
+      <div class="muted" style="margin-top:10px;">진행도: <strong id="progText">0 / 19</strong></div>
+      <div class="prog-bar"><div id="progFill" class="prog-fill"></div></div>
+    </div>
+
+    <div id="resultBox" class="result">
+      <div class="badge">장소 확인 완료</div>
+      <div id="resultCode" class="muted"></div>
+      <div id="resultPlace" class="place"></div>
+      <div class="row" style="margin-top:10px;">
+        <button id="doneBtn" type="button">확인 완료</button>
+        <button id="resetBtn" class="sec" type="button">기록 초기화</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>최근 확인한 장소 / 번호 목록</strong>
+      <div id="historyList" style="margin-top:8px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <strong>운영자용: 장소별 QR 코드 시트</strong>
+        <button id="toggleQrBtn" class="sec" type="button">QR 생성/숨기기</button>
+      </div>
+      <div class="muted" style="margin-top:6px;">배포된 URL 기준으로 각 번호(?code=번호) QR이 생성됩니다.</div>
+      <div id="qrSheet" class="qr-grid" style="display:none;"></div>
+    </div>
+  </div>
+
+  <div id="completeModal" class="modal-backdrop">
+    <div class="modal">
+      <div style="font-size:44px;">🎉</div>
+      <h2 style="margin:8px 0 6px;">전체 19곳 완주!</h2>
+      <p class="sub" style="margin-bottom:16px;">모든 보물찾기 장소의 QR 코드를 확인했습니다.</p>
+      <div class="row" style="justify-content:center;">
+        <button id="closeModalBtn" type="button">기록 보기</button>
+        <button id="modalResetBtn" class="sec" type="button">처음부터 다시</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <script>
+    const PLACES = {
+      32: "6층 식세기 옆",
+      12: "6층 1회의실 문 뒤",
+      45: "6층 라면기계 옆",
+      65: "5층 화장실 싱크대 찬장 문 안쪽",
+      61: "아동부실 책상 아래",
+      89: "이연우전도사님 책상 모니터",
+      64: "5층 일반쓰레기통 아래",
+      71: "4층 싱크대",
+      21: "4층 창가 책상 아래",
+      13: "4층 영유치부실 책상",
+      25: "3층 엘리베이터 문",
+      52: "3층 왼쪽 첫번째 장의자 위",
+      67: "3층 방송실 문 뒤쪽",
+      44: "2층 피아노 건반 위",
+      29: "2층 드럼 의자 위",
+      34: "2층 제일 오른쪽 세번째 장의자 옆",
+      38: "1층 남자화장실 문",
+      91: "1층 첫번째 계단",
+      11: "1층 편지함 안"
+    };
+    const TOTAL = Object.keys(PLACES).length;
+    const STORAGE_KEY = "qr_treasure_found_v2";
+    const COMPLETE_KEY = "qr_treasure_completed_v2";
+
+    const loadFound = () => {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); }
+      catch { return []; }
+    };
+    const saveFound = (arr) => localStorage.setItem(STORAGE_KEY, JSON.stringify(arr));
+
+    let found = loadFound();
+    let stream = null;
+    let rafId = null;
+    let lastScanned = "";
+    let cooldownUntil = 0;
+
+    const codeInput = document.getElementById("codeInput");
+    const resultBox = document.getElementById("resultBox");
+    const resultCode = document.getElementById("resultCode");
+    const resultPlace = document.getElementById("resultPlace");
+    const historyList = document.getElementById("historyList");
+    const progText = document.getElementById("progText");
+    const progFill = document.getElementById("progFill");
+    const completeModal = document.getElementById("completeModal");
+    const confettiEl = document.getElementById("confetti");
+
+    function launchConfetti() {
+      const colors = ["#2563eb", "#16a34a", "#eab308", "#ec4899", "#8b5cf6"];
+      confettiEl.innerHTML = "";
+      for (let i = 0; i < 65; i++) {
+        const p = document.createElement("div");
+        p.className = "piece";
+        p.style.left = Math.random() * 100 + "vw";
+        p.style.background = colors[i % colors.length];
+        p.style.animationDuration = (1.8 + Math.random() * 1.8) + "s";
+        p.style.animationDelay = (Math.random() * 0.4) + "s";
+        confettiEl.appendChild(p);
+      }
+      setTimeout(() => { confettiEl.innerHTML = ""; }, 4200);
+    }
+
+    function checkCompletion(uniqueCount) {
+      if (uniqueCount >= TOTAL && !sessionStorage.getItem(COMPLETE_KEY)) {
+        sessionStorage.setItem(COMPLETE_KEY, "1");
+        stopScanner();
+        launchConfetti();
+        completeModal.classList.add("show");
+      }
+    }
+
+    function render() {
+      const uniqueCodes = [...new Set(found.map(x => x.code))];
+      progText.textContent = `${uniqueCodes.length} / ${TOTAL}`;
+      progFill.style.width = `${Math.min(100, (uniqueCodes.length / TOTAL) * 100)}%`;
+
+      if (!found.length) {
+        historyList.innerHTML = '<div class="muted">아직 확인한 장소가 없습니다.</div>';
+        return;
+      }
+      historyList.innerHTML = found.slice().reverse().map(item =>
+        `<div class="hist-item"><span><strong>${item.code}</strong> → ${item.place}</span><span class="muted">확인됨</span></div>`
+      ).join("");
+      checkCompletion(uniqueCodes.length);
+    }
+
+    function showCode(raw, fromScan = false) {
+      const code = Number(String(raw).trim());
+      if (!PLACES[code]) {
+        if (!fromScan) alert("등록되지 않은 번호입니다.");
+        return false;
+      }
+      codeInput.value = code;
+      resultCode.textContent = `번호 ${code}`;
+      resultPlace.textContent = `📍 ${PLACES[code]}`;
+      resultBox.classList.add("show");
+
+      if (!found.some(x => x.code === code)) {
+        found.push({ code, place: PLACES[code] });
+        saveFound(found);
+      }
+      render();
+      return true;
+    }
+
+    function extractCodeFromQrText(text) {
+      try {
+        const url = new URL(text);
+        const param = url.searchParams.get("code");
+        if (param) return param;
+      } catch (_) {}
+      const match = String(text).trim().match(/^\d+$/);
+      return match ? match[0] : null;
+    }
+
+    const video = document.getElementById("video");
+    const scannerBox = document.getElementById("scannerBox");
+    const scanStatus = document.getElementById("scanStatus");
+    const scanCooldown = document.getElementById("scanCooldown");
+    const startScanBtn = document.getElementById("startScanBtn");
+    const stopScanBtn = document.getElementById("stopScanBtn");
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+    function scanLoop() {
+      if (!stream) return;
+      const now = Date.now();
+      const remain = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
+      scanCooldown.textContent = remain ? `${remain}초 대기` : "스캔 가능";
+
+      if (video.readyState === video.HAVE_ENOUGH_DATA) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const qr = window.jsQR ? window.jsQR(img.data, img.width, img.height) : null;
+
+        if (qr && qr.data) {
+          const code = extractCodeFromQrText(qr.data);
+          if (code && !(code === lastScanned && now < cooldownUntil)) {
+            const ok = showCode(code, true);
+            if (오케이) {
+              lastScanned = code;
+              cooldownUntil = now + 2500;
+              scanStatus.textContent = `인식됨: ${code} (${PLACES[Number(code)]})`;
+            }
+          }
+        }
+      }
+      rafId = requestAnimationFrame(scanLoop);
+    }
+
+    async function startScanner() {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        scannerBox.classList.add("show");
+        startScanBtn.disabled = true;
+        stopScanBtn.disabled = false;
+        scanStatus.textContent = "QR 코드를 프레임 안에 맞춰주세요.";
+        rafId = requestAnimationFrame(scanLoop);
+      } catch (err) {
+        alert("카메라를 열 수 없습니다. HTTPS 접속 및 카메라 권한을 확인해 주세요.");
+      }
+    }
+
+    function stopScanner() {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = null;
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      scannerBox.classList.remove("show");
+      startScanBtn.disabled = false;
+      stopScanBtn.disabled = true;
+    }
+
+    function resetAll() {
+      found = [];
+      lastScanned = "";
+      cooldownUntil = 0;
+      saveFound(found);
+      sessionStorage.removeItem(COMPLETE_KEY);
+      resultBox.classList.remove("show");
+      completeModal.classList.remove("show");
+      render();
+    }
+
+    document.getElementById("checkBtn").addEventListener("click", () => showCode(codeInput.value, false));
+    codeInput.addEventListener("keydown", (e) => { if (e.key === "Enter") showCode(codeInput.value, false); });
+    document.getElementById("startScanBtn").addEventListener("click", startScanner);
+    document.getElementById("stopScanBtn").addEventListener("click", stopScanner);
+    document.getElementById("doneBtn").addEventListener("click", () => resultBox.classList.remove("show"));
+    document.getElementById("resetBtn").addEventListener("click", resetAll);
+    document.getElementById("closeModalBtn").addEventListener("click", () => completeModal.classList.remove("show"));
+    document.getElementById("modalResetBtn").addEventListener("click", resetAll);
+
+    document.getElementById("toggleQrBtn").addEventListener("click", () => {
+      const sheet = document.getElementById("qrSheet");
+      if (sheet.style.display === "none") {
+        const base = location.href.split("?")[0];
+        sheet.innerHTML = Object.entries(PLACES).map(([code, place]) => {
+          const target = encodeURIComponent(`${base}?code=${code}`);
+          const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${target}`;
+          return `<div class="qr-box"><strong>${code}</strong><img src="${qrUrl}" alt="QR ${code}" /><div>${place}</div></div>`;
+        }).join("");
+        sheet.style.display = "grid";
+      } else {
+        sheet.style.display = "none";
+      }
+    });
+
+    const paramCode = new URLSearchParams(location.search).get("code");
+    render();
+    if (paramCode) showCode(paramCode, true);
+  </script>
+</body>
+</html>
