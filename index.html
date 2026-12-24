@@ -16,7 +16,7 @@
     button { padding:12px 16px; font-size:15px; font-weight:600; border:0; border-radius:10px; background:var(--pri); color:#fff; cursor:pointer; }
     button.sec { background:#e2e8f0; color:var(--text); }
     button.ok { background:var(--ok); }
-    .scanner-box { display:none; margin-top:12px; border-radius:12px; overflow:hidden; border:1px solid var(--line); background:#000; }
+    .scanner-box { display:none; margin-top:12px; border-radius:12px; overflow:hidden; border:1px solid var(--line); background:#000; position:relative; }
     .scanner-box.show { display:block; }
     video { width:100%; max-height:300px; object-fit:cover; display:block; }
     .scan-tip { padding:8px 12px; background:#0f172a; color:#f8fafc; font-size:12px; display:flex; justify-content:space-between; align-items:center; }
@@ -28,6 +28,9 @@
     .prog-fill { height:100%; width:0%; background:var(--pri); transition:width .25s ease; }
     .hist-item { display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--line); font-size:14px; }
     .hist-item:last-child { border-bottom:0; }
+    .qr-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-top:10px; }
+    .qr-box { border:1px solid var(--line); border-radius:10px; padding:10px; text-align:center; font-size:12px; }
+    .qr-box img { width:128px; height:128px; display:block; margin:6px auto; }
     .muted { color:var(--muted); font-size:12px; }
     .modal-backdrop { display:none; position:fixed; inset:0; background:rgba(15,23,42,.65); align-items:center; justify-content:center; padding:16px; z-index:50; }
     .modal-backdrop.show { display:flex; }
@@ -77,6 +80,15 @@
     <div class="card">
       <strong>최근 확인한 장소 / 번호 목록</strong>
       <div id="historyList" style="margin-top:8px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;">
+        <strong>운영자용: 장소별 QR 코드 시트</strong>
+        <button id="toggleQrBtn" class="sec" type="button">QR 생성/숨기기</button>
+      </div>
+      <div class="muted" style="margin-top:6px;">배포된 URL 기준으로 각 번호(?code=번호) QR이 생성됩니다.</div>
+      <div id="qrSheet" class="qr-grid" style="display:none;"></div>
     </div>
   </div>
 
@@ -295,6 +307,21 @@
     document.getElementById("resetBtn").addEventListener("click", resetAll);
     document.getElementById("closeModalBtn").addEventListener("click", () => completeModal.classList.remove("show"));
     document.getElementById("modalResetBtn").addEventListener("click", resetAll);
+
+    document.getElementById("toggleQrBtn").addEventListener("click", () => {
+      const sheet = document.getElementById("qrSheet");
+      if (sheet.style.display === "none") {
+        const base = location.href.split("?")[0];
+        sheet.innerHTML = Object.entries(PLACES).map(([code, place]) => {
+          const target = encodeURIComponent(`${base}?code=${code}`);
+          const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${target}`;
+          return `<div class="qr-box"><strong>${code}</strong><img src="${qrUrl}" alt="QR ${code}" /><div>${place}</div></div>`;
+        }).join("");
+        sheet.style.display = "grid";
+      } else {
+        sheet.style.display = "none";
+      }
+    });
 
     const paramCode = new URLSearchParams(location.search).get("code");
     render();
